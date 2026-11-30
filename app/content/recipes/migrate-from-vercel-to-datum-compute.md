@@ -428,7 +428,7 @@ datumctl compute rollout <app> --project <project>   # watch it finish
 A failed instance blocks the rollout, because placement is `OrderedReady`. If
 the old instance is stuck in `ConfigurationError`, the rollout stays `Pending`
 and you cannot delete the instance (`Forbidden`). Fix the Secret, then
-`datumctl compute destroy <app> --yes` and deploy again. That changes the
+`datumctl compute destroy <app> --project <project> --yes` and deploy again. That changes the
 URL and removes basic auth. **(verified)**
 
 ## Basic authentication (replaces Vercel password protection)
