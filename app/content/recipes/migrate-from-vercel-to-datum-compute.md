@@ -1,7 +1,7 @@
 # Recipe: Migrate a Node SSR app from Vercel to Datum Compute
 
 Move a Node server-side-rendered app from Vercel to a Datum Compute workload on
-the `general-purpose` runtime.
+the `unikernel` runtime class.
 
 Based on a real migration of the `datum.net` website to Compute. Steps marked
 **(verified)** were tested there. Steps marked **(untested)** are Vercel-specific
@@ -12,7 +12,7 @@ A human-readable version lives in the docs:
 https://www.datum.net/docs/guides/migrate-from-vercel
 
 **Audience:** engineers who run an app on Vercel today.
-**Result:** your app runs as a container on Datum Compute, with secrets, a public
+**Result:** your app runs as a unikernel on Datum Compute, with secrets, a public
 URL, a rollback path and CI deploys.
 
 ## 1. How Vercel concepts map to Datum Compute
@@ -20,7 +20,7 @@ URL, a rollback path and CI deploys.
 | Vercel                                                                                                  | Datum Compute                                                                                                                               |
 | ------------------------------------------------------------------------------------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------- |
 | Project                                                                                                 | Datum project, plus one **workload** per app and environment                                                                                |
-| Build on push (Vercel builds)                                                                           | You build and push a container image (for example in GitHub Actions)                                                                        |
+| Build on push (Vercel builds)                                                                           | You build and push a unikernel image with `datumctl compute build` (for example in GitHub Actions)                                          |
 | Deployment                                                                                              | A workload rollout to a new image tag                                                                                                       |
 | Environment variables                                                                                   | A Kubernetes-style **Secret**, imported with `--env-from-secret`                                                                            |
 | `vercel.app` URL                                                                                        | `*.datumproxy.net` URL, printed by `deploy`                                                                                                 |
@@ -32,19 +32,27 @@ URL, a rollback path and CI deploys.
 
 ## 2. Before you start
 
-- `datumctl` with the `compute` plugin, logged in: `datumctl auth list`.
+- `datumctl` with the `compute` plugin v0.12.0 or later (adds `logs`; upgrade
+  with `datumctl plugin upgrade compute`), logged in: `datumctl auth list`.
+- The `alb` plugin: `datumctl plugin install alb`. You use it for domains and
+  basic authentication.
+- Docker with BuildKit, logged in to your registry with `docker login`.
+  `datumctl compute build` uses your local Docker credentials.
 - A Datum project with Compute enabled (step 4).
 - An app that runs as a long-lived Node server. Next.js apps need a server
   build (for example `output: "standalone"`), not a Vercel-only build output **(untested)**.
 - Somewhere to push images. The migration used a **public** GHCR package, so
   no registry login was needed. Private registries are **(untested)**.
 
-## 3. Containerize the app **(untested for your app; the pattern is verified)**
+## 3. Package the app as a unikernel image **(untested for your app; the pattern is verified)**
 
-Vercel builds for you. On Compute you provide the image. A minimal example for
-a Node server, adjust to your framework:
+Vercel builds for you. On Compute you provide the image. A unikernel is a
+single-purpose virtual machine that boots in a fraction of a second. You write
+an ordinary Dockerfile and `datumctl compute build` packages it into an image
+Compute can boot. It uses `Dockerfile.datum` if it exists, and `Dockerfile`
+otherwise. A minimal example for a Node server, adjust to your framework:
 
-```dockerfile
+```dockerfile Dockerfile.datum
 FROM node:22-slim AS builder
 WORKDIR /app
 COPY package*.json ./
@@ -59,10 +67,9 @@ ENV PORT=4321
 ENV HOST="::"
 # Copy only what the server needs at runtime: the build output, the pruned
 # node_modules and package.json. Adjust the paths to your framework.
-COPY --from=builder --chown=node:node /app/dist ./dist
-COPY --from=builder --chown=node:node /app/node_modules ./node_modules
-COPY --from=builder --chown=node:node /app/package.json ./
-USER node
+COPY --from=builder /app/dist ./dist
+COPY --from=builder /app/node_modules ./node_modules
+COPY --from=builder /app/package.json ./
 EXPOSE 4321
 CMD ["node", "./dist/server/entry.mjs"]
 ```
@@ -72,7 +79,7 @@ standalone output of Astro's Node adapter). Use your own. If `npm ci` runs
 git-hook installers such as `husky` as a `postinstall`, disable them in the
 build stage (for example `ENV HUSKY=0`).
 
-Two rules matter:
+Four rules matter:
 
 1. **Listen on `HOST=::`, not `0.0.0.0`.** Datum networks are IPv6-only. An
    app bound to IPv4 starts but never answers. Make your server read `HOST` at
@@ -80,17 +87,33 @@ Two rules matter:
    `--env="HOST=::"` at deploy time. **(verified)**
 2. **Pick one port** and pass it as `--http-port`. The edge terminates TLS, so
    the app serves plain HTTP.
+3. **Keep the final image small.** A unikernel holds its root filesystem in
+   memory, and the unpacked image counts against the Instance's 2 GiB of
+   memory. Prune dev dependencies and copy only what the server needs.
+4. **Include everything the app loads.** The final stage needs Node, its shared
+   libraries and any native modules. A module such as `sharp` loads shared
+   libraries at runtime.
 
 Exclude `.env*` from the image with a `.dockerignore`. Secrets must only arrive
 at runtime from the Secret.
 
-Build and push, tagging every build with a unique, immutable tag. On Apple
-Silicon, build for `linux/amd64` explicitly. This was done as a precaution;
-whether Datum rejects an arm64 image was **not tested**:
+Check the image for compatibility before you push it. The analysis reports a
+missing library, a wrong architecture, or an entrypoint that needs a shell the
+image does not include:
 
 ```bash
-docker buildx build --platform linux/amd64 \
-  -t ghcr.io/<org>/<app>:v1.0.0 --push .
+datumctl compute build --analyze .
+```
+
+`datumctl compute build --fix .` applies the Dockerfile changes the report
+suggests. The analysis cannot detect libraries loaded at runtime with `dlopen`,
+so copy those files in yourself. **(verified)**
+
+Build always targets `linux/amd64`, so you do not need `--platform` on Apple
+Silicon. Tag every build with a unique, immutable tag, and build and push:
+
+```bash
+datumctl compute build --push --output ghcr.io/<org>/<app>:v1.0.0 .
 ```
 
 Do not reuse a tag. Datum does not replace an instance when the image tag is
@@ -234,18 +257,39 @@ print("placeholder keys:", bad or "none")'
 
 ## 6. Deploy
 
-Run this from a folder **outside** your repo. The command writes
-`workload.yaml` into the current folder, and it must not be committed.
-**(verified)**
+A deploy writes `workload.yaml` into the current folder, and it must not be
+committed. Create an empty folder outside your repo and run the deploy from
+there. Choose one path. **(verified)**
+
+**Deploy the image you pushed.** Needs no source files:
 
 ```bash
-datumctl compute deploy <app>-gp \
+datumctl compute deploy <app> \
   --project <project> \
   --image=ghcr.io/<org>/<app>:v1.0.0 \
   --location=us-central-1 \
   --http-port=4321 \
-  --instance-type=datumcloud/d1-standard-2 \
-  --runtime-class=general-purpose \
+  --runtime-class=unikernel \
+  --env="HOST=::" \
+  --env-from-secret=<app>-secrets \
+  --yes
+```
+
+**Build and deploy from source.** Replaces the separate build and push.
+`--build` needs your app's source and its `Dockerfile.datum` or `Dockerfile`, so
+pass the path to the app's root folder (here `../my-app`). Without a value it
+uses the current folder, which builds the wrong app from the empty folder. It
+builds, applies the same fixes as `--fix` (which can rewrite your Dockerfile),
+pushes, and deploys pinned by digest:
+
+```bash
+datumctl compute deploy <app> \
+  --build=../my-app \
+  --project <project> \
+  --image=ghcr.io/<org>/<app>:v1.0.0 \
+  --location=us-central-1 \
+  --http-port=4321 \
+  --runtime-class=unikernel \
   --env="HOST=::" \
   --env-from-secret=<app>-secrets \
   --yes
@@ -253,21 +297,20 @@ datumctl compute deploy <app>-gp \
 
 - If it says `Network "default" does not exist`, the deploy creates it.
 - The last line prints the public URL.
-- Use `general-purpose` for a normal container image. The unikernel runtime
-  needs `datumctl compute build` instead of `docker build`, and it was unstable
-  for one service in the migration's tests.
+- `unikernel` is the default runtime class. Naming it makes the choice clear to
+  whoever reads the command later.
 - A workload keeps its runtime class. To change it, deploy under a new name and
   destroy the old one.
 
 ## 7. Verify before you switch traffic
 
 ```bash
-datumctl get workload <app>-gp -n default --project <project>    # AVAILABLE True
+datumctl get workload <app> -n default --project <project>    # AVAILABLE True
 datumctl compute instances --project <project>                    # list instances
 ```
 
-Read the app's output with `datumctl compute logs <app>-gp` (add `--follow` to
-stream it) and watch a rollout with `datumctl compute rollout <app>-gp`. If
+Read the app's output with `datumctl compute logs <app>` (add `--follow` to
+stream it) and watch a rollout with `datumctl compute rollout <app>`. If
 `logs` is an unknown command, run `datumctl plugin upgrade compute`.
 
 While a rollout is in progress the edge returns an HTML error page ("Datum AI
@@ -275,7 +318,8 @@ Edge") instead of your app. Poll `/api/health` until it returns `200` before
 you judge the result.
 
 Then request the site. A new hostname may not resolve on your machine yet
-(`Could not resolve host`). Look it up through 1.1.1.1 and pin it:
+(`Could not resolve host`). Look it up through 1.1.1.1 and pin it. If your machine has no IPv6 route the
+request fails with no status code, so the example pins an IPv4 address:
 
 ```bash
 H=<hostname>.datumproxy.net
@@ -294,8 +338,8 @@ test login-protected pages, reCAPTCHA, or email forms, so test them yourself.
 2. Attach the hostname:
 
    ```bash
-   datumctl alb hostname add <app>-gp www.example.com --project <project>
-   datumctl alb describe <app>-gp --project <project>
+   datumctl alb hostname add <app> www.example.com --project <project>
+   datumctl alb describe <app> --project <project>
    ```
 
    Domain verification and DNS steps are in
@@ -319,8 +363,8 @@ test login-protected pages, reCAPTCHA, or email forms, so test them yourself.
 
 ## 9. Deploy from GitHub Actions (replaces Vercel's Git integration)
 
-Vercel deploys on every push. On Compute, build and push the image, then roll
-the workload with `datumctl compute deploy`. The `datum.net` workflow does this:
+Vercel deploys on every push. On Compute, build and push the image with
+`datumctl compute build --push`, then roll the workload with `datumctl compute deploy`. The `datum.net` workflow does this:
 
 - Push to `main` deploys **staging** with tag `v0.0.0-<short sha>`.
 - A published release deploys **production** with the release tag.
@@ -362,7 +406,7 @@ Redeploy the last good tag. The image is already in the registry, so nothing is
 rebuilt:
 
 ```bash
-datumctl compute deploy <app>-gp --project <project> \
+datumctl compute deploy <app> --project <project> \
   --image=ghcr.io/<org>/<app>:v0.9.0 --location=us-central-1 --yes
 ```
 
@@ -377,19 +421,19 @@ Instances read the Secret only at start. A redeploy with the same image and
 settings does nothing, so restart the workload after you change a Secret:
 
 ```bash
-datumctl compute restart <app>-gp --project <project>
-datumctl compute rollout <app>-gp --project <project>   # watch it finish
+datumctl compute restart <app> --project <project>
+datumctl compute rollout <app> --project <project>   # watch it finish
 ```
 
 A failed instance blocks the rollout, because placement is `OrderedReady`. If
 the old instance is stuck in `ConfigurationError`, the rollout stays `Pending`
 and you cannot delete the instance (`Forbidden`). Fix the Secret, then
-`datumctl compute destroy <app>-gp --yes` and deploy again. That changes the
+`datumctl compute destroy <app> --project <project> --yes` and deploy again. That changes the
 URL and removes basic auth. **(verified)**
 
 ## Basic authentication (replaces Vercel password protection)
 
-`datumctl alb auth set <app>-gp --user admin --password-stdin` (or the console
+`datumctl alb auth set <app> --user admin --password-stdin` (or the console
 dialog **Edit Basic Authentication**) protects the whole load balancer. To
 protect a single route, use a `SecurityPolicy`. See
 https://www.datum.net/docs/alb/authentication/basic-auth. Be aware:
@@ -397,6 +441,8 @@ https://www.datum.net/docs/alb/authentication/basic-auth. Be aware:
 - There are no path exceptions. `/livez` and `/readyz` also return `401` from the
   public URL. The backend stays healthy, because the platform checks health
   internally.
+- Credentials can take up to a minute to apply, and a correct password returns
+  `401` until then.
 - Webhooks that call the URL get `401`. Do not point a webhook at it while auth
   is on.
 - `destroy` removes the URL, so you set up basic auth again after a redeploy
@@ -404,39 +450,41 @@ https://www.datum.net/docs/alb/authentication/basic-auth. Be aware:
 
 ## Troubleshooting
 
-| Symptom                                               | Cause                                                   | Fix                                                              |
-| ----------------------------------------------------- | ------------------------------------------------------- | ---------------------------------------------------------------- |
-| `Unsupported value: "us-central-1"` on deploy         | The project's locations are not provisioned yet         | Wait; `datumctl get locations` must list them                    |
-| `ConfigurationError` on the instance                  | A Secret value is not valid text                        | Run the strict check, fix the key, destroy and redeploy          |
-| Rollout stays `Pending` after a fix                   | `OrderedReady` waits for the failed instance            | Destroy and redeploy                                             |
-| `Forbidden` when deleting an instance                 | Users cannot delete instances                           | Destroy the workload instead                                     |
-| App starts, never answers                             | Server bound to `0.0.0.0` instead of `::`               | Redeploy with `--env="HOST=::"`                                  |
-| `Could not resolve host` for a new `*.datumproxy.net` | Local resolver cache                                    | Resolve through 1.1.1.1 and use `--resolve`                      |
-| `401` on every URL                                    | Basic authentication is on                              | Send credentials, or turn it off in the console                  |
-| Secret change has no effect                           | Instances read the Secret only at start                 | Run `datumctl compute restart` (section 11)                      |
-| Redeploy of the same tag does nothing                 | Datum does not replace an instance for an unchanged tag | Use a new tag                                                    |
-| `Unsupported value: "de-central-1": supported values` | `get locations` lists more than workloads accept        | Use one of the supported values in the error                     |
-| Secret has `[SENSITIVE]` values                       | `vercel env pull` cannot export sensitive variables     | Get real values elsewhere; run the placeholder check             |
-| Image will not pull                                   | GHCR package is private                                 | Make it public in the GitHub UI, or configure `imagePullSecrets` |
-| HTML "Datum AI Edge" error page right after deploy    | Rollout still in progress                               | Poll `/api/health` until `200`                                   |
-| Pages return 404 after adding response headers        | A header value has a non-ASCII character                | Keep header values ASCII                                         |
+| Symptom                                               | Cause                                                   | Fix                                                                    |
+| ----------------------------------------------------- | ------------------------------------------------------- | ---------------------------------------------------------------------- |
+| `Unsupported value: "us-central-1"` on deploy         | The project's locations are not provisioned yet         | Wait; `datumctl get locations` must list them                          |
+| `ConfigurationError` on the instance                  | A Secret value is not valid text                        | Run the strict check, fix the key, destroy and redeploy                |
+| Rollout stays `Pending` after a fix                   | `OrderedReady` waits for the failed instance            | Destroy and redeploy                                                   |
+| `Forbidden` when deleting an instance                 | Users cannot delete instances                           | Destroy the workload instead                                           |
+| App starts, never answers, edge returns `503`         | Server bound to `0.0.0.0` instead of `::`               | Redeploy with `--env="HOST=::"`                                        |
+| `Could not resolve host` for a new `*.datumproxy.net` | Local resolver cache                                    | Resolve through 1.1.1.1 and use `--resolve`                            |
+| `401` on every URL                                    | Basic authentication is on                              | Send credentials, or run `datumctl alb auth unset <app>`               |
+| Secret change has no effect                           | Instances read the Secret only at start                 | Run `datumctl compute restart` (section 11)                            |
+| Redeploy of the same tag does nothing                 | Datum does not replace an instance for an unchanged tag | Use a new tag                                                          |
+| `Unsupported value: "de-central-1": supported values` | `get locations` lists more than workloads accept        | Use one of the supported values in the error                           |
+| Secret has `[SENSITIVE]` values                       | `vercel env pull` cannot export sensitive variables     | Get real values elsewhere; run the placeholder check                   |
+| Workload does not boot a plain `docker build` image   | The unikernel class needs `datumctl compute build`      | Rebuild and push with that command                                     |
+| Instance stays `Starting`                             | Program exited at startup; no crash details             | Run `datumctl compute build --analyze .`; check libraries, arch, shell |
+| Image will not pull                                   | GHCR package is private                                 | Make it public in the GitHub UI, or configure `imagePullSecrets`       |
+| HTML "Datum AI Edge" error page right after deploy    | Rollout still in progress                               | Poll `/api/health` until `200`                                         |
+| Pages return 404 after adding response headers        | A header value has a non-ASCII character                | Keep header values ASCII                                               |
 
 ## Vercel-specific features: what to replace
 
 Check each of these that your app uses. Examples use Astro and Node; the
 pattern applies to other frameworks. **(verified)** unless noted.
 
-| Feature on Vercel                   | What to do on Datum Compute                                                                                                                                                                                  |
-| ----------------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------ |
-| Framework adapter or build output   | Switch to a Node server build. For example, replace Astro's Vercel adapter with `@astrojs/node` in `standalone` mode (it also serves the built static files). Check the adapter's minimum framework version. |
-| `vercel.json` headers, CSP          | They stop applying. Move them into app middleware. Static files (served before middleware) do **not** get them, so only HTML and API responses are covered.                                                  |
-| `vercel.json` rewrites              | Gone. The BotID proxy rewrites are not needed once BotID is removed.                                                                                                                                         |
-| Header values                       | Must be ASCII (Latin-1). One non-Latin-1 character (an em dash in a `Link` header) made `Headers.set()` throw and turned two pages into 404s.                                                                |
-| Vercel Cron                         | Replace with a GitHub Actions schedule calling the endpoint (see section 9).                                                                                                                                 |
-| BotID                               | Works only behind Vercel's edge. It cannot work from a container. Replace it, for example with a honeypot, a minimum-fill-time check and a per-IP rate limit.                                                |
-| Runtime Cache (`@vercel/functions`) | Replace with another cache driver. An in-memory driver is fine for **one replica only**: invalidation reaches just the instance that receives it. Use a shared store before scaling out.                     |
-| Image Optimization                  | The Astro `sharp` image service works in the container.                                                                                                                                                      |
-| `VERCEL_*` variables                | Drop them and read your own variables or the request hostname.                                                                                                                                               |
+| Feature on Vercel                   | What to do on Datum Compute                                                                                                                                                                                                                                            |
+| ----------------------------------- | ---------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| Framework adapter or build output   | Switch to a Node server build. For example, replace Astro's Vercel adapter with `@astrojs/node` in `standalone` mode (it also serves the built static files). Check the adapter's minimum framework version.                                                           |
+| `vercel.json` headers, CSP          | They stop applying. Move them into app middleware. Static files (served before middleware) do **not** get them, so only HTML and API responses are covered.                                                                                                            |
+| `vercel.json` rewrites              | Gone. The BotID proxy rewrites are not needed once BotID is removed.                                                                                                                                                                                                   |
+| Header values                       | Must be ASCII (Latin-1). One non-Latin-1 character (an em dash in a `Link` header) made `Headers.set()` throw and turned two pages into 404s.                                                                                                                          |
+| Vercel Cron                         | Replace with a GitHub Actions schedule calling the endpoint (see section 9).                                                                                                                                                                                           |
+| BotID                               | Works only behind Vercel's edge. It cannot work outside it. Replace it, for example with a honeypot, a minimum-fill-time check and a per-IP rate limit.                                                                                                                |
+| Runtime Cache (`@vercel/functions`) | Replace with another cache driver. An in-memory driver is fine for **one replica only**: invalidation reaches just the instance that receives it. Use a shared store before scaling out.                                                                               |
+| Image Optimization                  | The Astro `sharp` image service can work in the unikernel, but `--analyze` cannot confirm it, because `sharp` loads its libraries at runtime. After you deploy, request a route that resizes an image with `sharp` and check that it returns the image. **(verified)** |
+| `VERCEL_*` variables                | Drop them and read your own variables or the request hostname.                                                                                                                                                                                                         |
 
 **Client IP for rate limiting.** The Datum edge appends the real client IP as the
 **rightmost** `X-Forwarded-For` entry; leftmost entries are client-controlled.
@@ -447,6 +495,9 @@ the limit. Note that a client with several egress IPs is counted per IP.
 ## Known gaps to plan for
 
 - No automatic preview URL per branch.
+- A unikernel keeps its root filesystem in memory, and Instances have 1 vCPU and
+  2 GiB of memory. An app that needs more memory or a large filesystem does not
+  fit. See https://www.datum.net/docs/compute/runtimes/unikernels#limitations.
 - No Redis in the migration: one replica, local cache fallback.
 - Vercel-managed features (Edge/Serverless Functions, ISR and its cache,
   Cron Jobs, Image Optimization, Analytics, Web Vitals) have no direct
@@ -464,6 +515,6 @@ the limit. Note that a client with several egress IPs is counted per IP.
 ## Cleanup
 
 ```bash
-datumctl compute destroy <app>-gp --project <project> --yes   # instances and URL; the Secret stays
+datumctl compute destroy <app> --project <project> --yes   # instances and URL; the Secret stays
 rm workload.yaml                                                # generated file, never commit it
 ```

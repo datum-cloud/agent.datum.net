@@ -195,9 +195,9 @@ datumctl get workload hello-agent`}</CodeBlock>
               <SectionBody>
                 <p>
                   Move a Node server-rendered app from Vercel to a Compute workload on the{' '}
-                  <code className="font-mono text-[0.875em]">general-purpose</code> runtime:
-                  containerize, move environment variables into a Secret, deploy, cut over the
-                  domain, and roll back. Steps are marked verified or untested.
+                  <code className="font-mono text-[0.875em]">unikernel</code> runtime class: package
+                  the app, move environment variables into a Secret, deploy, cut over the domain,
+                  and roll back. Steps are marked verified or untested.
                 </p>
                 <p>
                   <a href="/recipes/migrate-from-vercel" className="underline">
