@@ -13,7 +13,7 @@ export const meta: MetaFunction = ({ matches }) => {
     ...buildMeta({
       title: 'Datum — Recipe: Migrate from Vercel to Datum Compute',
       description:
-        'Move a Node SSR app from Vercel to a Datum Compute workload: containerize, secrets, deploy, custom domain, CI and rollback, with verified and untested steps marked.',
+        'Move a Node SSR app from Vercel to a Datum Compute workload: package as a unikernel, secrets, deploy, custom domain, CI and rollback, with verified and untested steps marked.',
       path: '/recipes/migrate-from-vercel',
       type: 'article',
     }),
