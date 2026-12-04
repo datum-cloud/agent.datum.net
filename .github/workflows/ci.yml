@@ -55,7 +55,7 @@ jobs:
             ${{ env.NPM_CACHE }}
             **/node_modules
           key: ${{ runner.os }}-deps-${{ hashFiles('**/package-lock.json', '**/package.json', '.npmrc') }}
-      - run: npm run lint && npm run format:check
+      - run: npm run lint && npm run format:check && npm test
 
   typecheck:
     name: Type Check
