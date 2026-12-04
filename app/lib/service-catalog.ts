@@ -45,32 +45,36 @@ function clean(text: string | undefined): string {
 
 /** Turn API Service resources into the public catalog; drops unpublished and gated ones. */
 export function buildCatalog(items: readonly ApiService[]): CatalogService[] {
+  // Decide what is public first, so a dependency can only name a public service.
+  const publicItems = items.filter(isPublic);
   const nameById = new Map<string, string>();
-  for (const item of items) {
+  for (const item of publicItems) {
     const id = item.metadata?.name;
     if (id) nameById.set(id, clean(item.spec?.displayName) || id);
   }
 
-  const services: CatalogService[] = [];
-  for (const item of items) {
-    const id = item.metadata?.name;
+  const services = publicItems.map((item): CatalogService => {
+    const id = item.metadata?.name ?? '';
     const spec = item.spec;
-    if (!id || !spec?.serviceName) continue;
-    if (spec.phase !== PUBLIC_PHASE) continue;
-    if (!PUBLIC_ENABLEMENT_MODES.includes(spec.enablementPolicy?.mode ?? 'SelfService')) continue;
-
-    services.push({
+    return {
       id,
-      name: clean(spec.displayName) || id,
-      serviceName: spec.serviceName,
-      description: clean(spec.description),
-      dependencies: (spec.dependencies ?? [])
+      name: clean(spec?.displayName) || id,
+      serviceName: spec?.serviceName ?? '',
+      description: clean(spec?.description),
+      // A reference to a gated, unpublished or unknown service is left out, never shown raw.
+      dependencies: (spec?.dependencies ?? [])
         .map((dep) => dep.serviceRef?.name)
-        .filter((ref): ref is string => Boolean(ref))
-        .map((ref) => nameById.get(ref) ?? ref),
-    });
-  }
+        .flatMap((ref) => (ref && nameById.has(ref) ? [nameById.get(ref) as string] : [])),
+    };
+  });
   return services.sort((a, b) => a.name.localeCompare(b.name));
+}
+
+function isPublic(item: ApiService): boolean {
+  const spec = item.spec;
+  if (!item.metadata?.name || !spec?.serviceName) return false;
+  if (spec.phase !== PUBLIC_PHASE) return false;
+  return PUBLIC_ENABLEMENT_MODES.includes(spec.enablementPolicy?.mode ?? 'SelfService');
 }
 
 /** Markdown for agents: one section per service, with the key to enable it. */

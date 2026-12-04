@@ -48,6 +48,21 @@ test('drops gated, unpublished and incomplete services', () => {
   );
 });
 
+test('a public service never lists a gated, unpublished or unknown dependency', () => {
+  const out = buildCatalog([
+    svc('open', {}, ['alpha', 'secret-beta', 'secret-draft', 'ghost']),
+    svc('alpha'),
+    svc('secret-beta', { enablementPolicy: { mode: 'GatedByProvider' } }),
+    svc('secret-draft', { phase: 'Draft' }),
+  ]);
+  const open = out.find((s) => s.id === 'open');
+  assert.deepEqual(open?.dependencies, ['ALPHA']);
+  const text = JSON.stringify(out);
+  for (const hidden of ['SECRET-BETA', 'SECRET-DRAFT', 'secret-beta', 'secret-draft', 'ghost']) {
+    assert.ok(!text.includes(hidden), `${hidden} must not appear`);
+  }
+});
+
 test('markdown lists each service with its key and dependencies', () => {
   const compute = SNAPSHOT_SERVICES.find((s) => s.serviceName === 'compute.datumapis.com');
   assert.ok(compute, 'the snapshot lists Compute');
