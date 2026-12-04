@@ -26,8 +26,8 @@ let tokenSource: { apiEndpoint: string; getToken: () => Promise<string> } | unde
 
 function getTokenSource() {
   if (tokenSource) return tokenSource;
-  // Prefer a dedicated secret; the website's newsletter account is the shared fallback.
-  const raw = process.env.SERVICE_CATALOG_SA_CREDENTIALS || process.env.NEWSLETTER_SA_CREDENTIALS;
+  // Only a dedicated, read-only catalog credential. Without it the site serves the snapshot.
+  const raw = process.env.SERVICE_CATALOG_SA_CREDENTIALS;
   if (!raw) throw new Error('No service account credentials in the environment');
   const creds: ServiceAccountCredentials = parseCredentials(raw, {
     apiEndpoint: process.env.API_URL || 'https://api.datum.net',
