@@ -29,7 +29,7 @@ jobs:
     steps:
       - uses: actions/checkout@v7
       - uses: actions/setup-node@v7
-        with: { node-version: 26.13.1 }
+        with: { node-version: 26.14.0 }
       - uses: actions/cache@v6
         id: cache-deps
         with:
@@ -48,14 +48,14 @@ jobs:
     steps:
       - uses: actions/checkout@v7
       - uses: actions/setup-node@v7
-        with: { node-version: 26.13.1 }
+        with: { node-version: 26.14.0 }
       - uses: actions/cache@v6
         with:
           path: |
             ${{ env.NPM_CACHE }}
             **/node_modules
           key: ${{ runner.os }}-deps-${{ hashFiles('**/package-lock.json', '**/package.json', '.npmrc') }}
-      - run: npm run lint && npm run format:check
+      - run: npm run lint && npm run format:check && npm test
 
   typecheck:
     name: Type Check
@@ -64,7 +64,7 @@ jobs:
     steps:
       - uses: actions/checkout@v7
       - uses: actions/setup-node@v7
-        with: { node-version: 26.13.1 }
+        with: { node-version: 26.14.0 }
       - uses: actions/cache@v6
         with:
           path: |
@@ -81,7 +81,7 @@ jobs:
     steps:
       - uses: actions/checkout@v7
       - uses: actions/setup-node@v7
-        with: { node-version: 26.13.1 }
+        with: { node-version: 26.14.0 }
       - uses: actions/cache@v6
         with:
           path: |
@@ -99,7 +99,7 @@ jobs:
     steps:
       - uses: actions/checkout@v7
       - uses: actions/setup-node@v7
-        with: { node-version: 26.13.1 }
+        with: { node-version: 26.14.0 }
       - run: npm run skills:check
 
   # ─── Status Gate ────────────────────────────────────────────

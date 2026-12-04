@@ -7,6 +7,7 @@ Agents act through `datumctl` (a CLI built on the Kubernetes apiserver, also run
 ## Act
 - [Agent home](https://agents.datum.net): canonical, machine-readable entry point for agents.
 - [Set up your agent](https://agents.datum.net/setup/prompt.md): fetch and follow this to install `datumctl` and the plugins the user chooses, the Datum MCP and Docs MCP servers, and the matching Datum skills, then sign in. Nothing needs to be installed first.
+- [Service catalog](https://agents.datum.net/services.md): every service you can enable in a project, with its `serviceName` and dependencies (JSON: https://agents.datum.net/services.json).
 - [Agent recipes](https://agents.datum.net/recipes): copy-pasteable `datumctl` task flows.
 - [Recipe: migrate from Vercel to Datum Compute](https://agents.datum.net/recipes/migrate-from-vercel.md): package as a unikernel, Secrets, deploy, domain cutover, CI, rollback.
 - [llms-full.txt](https://www.datum.net/llms-full.txt): full technical reference — concepts, IAM, resource kinds, getting started.
