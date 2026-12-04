@@ -60,8 +60,11 @@ conventional commits on main
   set the repository variable `DATUM_ENV_SECRET` to the name of a Datum Secret in
   `datum-cloud` (namespace `default`) holding `SERVICE_CATALOG_SA_CREDENTIALS` (the
   credentials JSON; `NEWSLETTER_SA_CREDENTIALS` also works). The deploy then passes
-  `--env-from-secret`. Use a Secret that holds only this key: every key in it is
-  exposed to the app. The account needs platform-wide read on
+  `--env-from-secret`, which imports every key of the Secret, and `datumctl` cannot
+  pick one. We use the website's shared `datum-net-secrets` (key
+  `NEWSLETTER_SA_CREDENTIALS`), so the app's environment also holds that Secret's
+  other keys, which it never reads. A Secret with only the credentials would avoid
+  that. The account needs platform-wide read on
   `services.miloapis.com` `Service`. Instances read the Secret only at start, and
   Datum does not replace an instance when the image tag is unchanged, so after
   changing the Secret deploy a new tag.
