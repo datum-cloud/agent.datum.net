@@ -53,8 +53,18 @@ conventional commits on main
 - Instances have IPv6 addresses only, so the app must listen on `::`. The deploy
   sets `HOST=::`, and `app/server.ts` passes `HOST` to the Node server. With
   `HOST=0.0.0.0` the app starts and never answers.
-- The app needs no Secret. Every variable has a default in `app/lib/env.ts`. To
-  set a value, add `--env KEY=VALUE` to the deploy command.
+- The app runs without a Secret: every variable has a default in `app/lib/env.ts`.
+  To set a value, add `--env KEY=VALUE` to the deploy command.
+- `/services` reads the Service Catalog from `https://api.datum.net` as a service
+  account, and serves a committed snapshot when it cannot. To turn the live read on,
+  set the repository variable `DATUM_ENV_SECRET` to the name of a Datum Secret in
+  `datum-cloud` (namespace `default`) holding `SERVICE_CATALOG_SA_CREDENTIALS` (the
+  credentials JSON; `NEWSLETTER_SA_CREDENTIALS` also works). The deploy then passes
+  `--env-from-secret`. Use a Secret that holds only this key: every key in it is
+  exposed to the app. The account needs platform-wide read on
+  `services.miloapis.com` `Service`. Instances read the Secret only at start, and
+  Datum does not replace an instance when the image tag is unchanged, so after
+  changing the Secret deploy a new tag.
 - Datum does not replace an instance when the image tag is unchanged, so every
   deploy needs a new tag. Treat release tags as immutable.
 - A workload keeps its runtime class. To change it, deploy under a new name and

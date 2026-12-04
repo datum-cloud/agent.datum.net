@@ -406,6 +406,10 @@ export const SECTIONS: readonly SectionData[] = [
             label: 'Agent Recipes',
             text: 'Canonical, copy-pasteable task flows for agents operating Datum using real `datumctl` commands. [/recipes](/recipes)',
           },
+          {
+            label: 'Service Catalog',
+            text: 'Every service you can enable in a project, with its `serviceName` and dependencies. [/services](/services), as [Markdown](/services.md) or [JSON](/services.json) for agents.',
+          },
         ],
       },
       {
