@@ -67,6 +67,17 @@ conventional commits on main
   such as the website's `datum-net-secrets`. Instances read the Secret only at start,
   and Datum does not replace an instance when the image tag is unchanged, so after
   changing the Secret deploy a new tag.
+- Verified privileges of the catalog account. The Secret `agents-datum-net-secrets`
+  (`datum-cloud`, `default`) holds the credentials of `datum-net-miloapis-sa`, the
+  account the website also uses. On 2026-12-05 we signed in as it and asked
+  `https://api.datum.net` (`SelfSubjectAccessReview`, cluster scope) what it may do:
+  `get`, `list` and `watch` on `services.miloapis.com` `services` are allowed; `create`,
+  `update`, `patch` and `delete` on `services` are denied; `list`, `create` and `delete`
+  on `serviceconsumers` and `serviceconfigurations` are denied; `*` on everything is
+  denied; `list` on `secrets`, `organizations`, `projects` and `policybindings` is
+  denied. This checks platform scope only: it does not show roles bound inside an
+  organization or project. Re-check it, and get the account owner's sign-off, before
+  the Secret is used by another workload or the account gets more roles.
 - Datum does not replace an instance when the image tag is unchanged, so every
   deploy needs a new tag. Treat release tags as immutable.
 - A workload keeps its runtime class. To change it, deploy under a new name and
