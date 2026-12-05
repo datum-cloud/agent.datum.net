@@ -128,10 +128,13 @@ jobs:
         env:
           IMAGE: ${{ steps.ref.outputs.image }}
           LOCATION: ${{ inputs.location || 'us-central-1' }}
+          # Name of a Datum Secret (project datum-cloud, namespace default) whose keys become
+          # env vars. Optional: without it /services serves the committed snapshot.
+          ENV_SECRET: ${{ vars.DATUM_ENV_SECRET }}
         run: |
           # HOST=:: is required: Datum networks are IPv6 only, and an IPv4-only
-          # socket starts but never answers. The app needs no Secret, since every
-          # variable has a default in app/lib/env.ts.
+          # socket starts but never answers. Every variable has a default in
+          # app/lib/env.ts; the optional Secret only adds the Service Catalog credentials.
           datumctl compute deploy "$WORKLOAD" \
             --project "$DATUM_PROJECT" \
             --image "$IMAGE" \
@@ -140,6 +143,7 @@ jobs:
             --instance-type datumcloud/d1-standard-2 \
             --runtime-class general-purpose \
             --env "HOST=::" \
+            ${ENV_SECRET:+--env-from-secret "$ENV_SECRET"} \
             --yes | tee "$RUNNER_TEMP/deploy.log"
           # datumctl prints the custom hostname when the workload has one and
           # the generated *.datumproxy.net URL otherwise.

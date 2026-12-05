@@ -1,5 +1,26 @@
 # Changelog
 
+## [0.3.4](https://github.com/datum-cloud/agents.datum.net/compare/v0.3.3...v0.3.4) (2026-12-05)
+
+
+### Features
+
+* publish the Service Catalog for agents at /services ([b75f664](https://github.com/datum-cloud/agents.datum.net/commit/b75f66478f10e905950098bd08aa1857683a6e9b))
+* publish the Service Catalog for agents at /services ([8366757](https://github.com/datum-cloud/agents.datum.net/commit/8366757e09459cd84d3e084c466a23bf86c8d4dc))
+
+
+### Bug Fixes
+
+* bump react-router packages to 8.5.3 ([c8f0b84](https://github.com/datum-cloud/agents.datum.net/commit/c8f0b84d9330df00ba1ba8fa668bf023f99c2388))
+* Move cross-spawn to 7.1 for GHSA-ghv9-86vm-4v8m ([96f9a75](https://github.com/datum-cloud/agents.datum.net/commit/96f9a75aae49be0dd8d9a950ea3591dd4051c50d))
+* Move cross-spawn to 7.1 for GHSA-ghv9-86vm-4v8m ([74dafb6](https://github.com/datum-cloud/agents.datum.net/commit/74dafb6d4062e2be32053255f96ff2022c87b09d))
+* Patch React Router to 8.5.3 across all its packages ([f524f4f](https://github.com/datum-cloud/agents.datum.net/commit/f524f4fa7ef507fc9763af43d99e22ae3ba70267))
+* read only a dedicated catalog credential, stay on the snapshot without it ([e3d6ce4](https://github.com/datum-cloud/agents.datum.net/commit/e3d6ce436a92e6c0660381c6611b5fef0d54653d))
+* **release:** align the release manifest with v0.3.3 ([6a7f21c](https://github.com/datum-cloud/agents.datum.net/commit/6a7f21ccab9de272dcef8df503a4a6b9f8f4338f))
+* **release:** align the release manifest with v0.3.3 ([eab558a](https://github.com/datum-cloud/agents.datum.net/commit/eab558ac5fcca315078a2ad7002242998803c8ee))
+* resolve catalog dependencies against the public services only ([63ad38b](https://github.com/datum-cloud/agents.datum.net/commit/63ad38b2aa350ca8684bc239c738f95664d6656d))
+* **skills:** regenerate the published agent skills index ([f9ad991](https://github.com/datum-cloud/agents.datum.net/commit/f9ad9910caad9e0fe22816bcb6e0fb861f245874))
+
 ## [0.3.2](https://github.com/datum-cloud/agents.datum.net/compare/v0.3.1...v0.3.2) (2026-11-16)
 
 
