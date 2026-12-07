@@ -1,6 +1,6 @@
 {
   "name": "agents-datum-net",
-  "version": "0.3.4",
+  "version": "0.3.5",
   "private": true,
   "sideEffects": false,
   "type": "module",
