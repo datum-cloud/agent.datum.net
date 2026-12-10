@@ -15,7 +15,7 @@ jobs:
     steps:
       - uses: actions/checkout@v7
       - uses: actions/setup-node@v7
-        with: { node-version: 26.14.0 }
+        with: { node-version: 26.15.0 }
       - run: npm run skills:check
       - run: npm run skills:drift
         env:
